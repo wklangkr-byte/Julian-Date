@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Julian Date Check | ผัก-ผลไม้</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{--blue:#0064e0;--ink:#0a1317;--steel:#5d6c7b;--soft:#f1f4f7;--line:#dee3e9;--g:#31a24c;--y:#ffe200;--o:#f2a918;--r:#e41e3f}
+*{box-sizing:border-box;margin:0}
+body{font:16px/1.5 "IBM Plex Sans Thai",sans-serif;background:var(--soft);color:var(--ink);padding:16px}
+main{max-width:720px;margin:auto;display:grid;gap:14px}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px}
+h1{font-size:22px}h2{font-size:17px;margin-bottom:8px}
+small{color:var(--steel)}
+.today{background:var(--ink);color:#fff;border-radius:24px;padding:10px 20px;text-align:center}
+.today b{display:block;font-size:34px;line-height:1.1}
+section{background:#fff;border:1px solid var(--line);border-radius:24px;padding:18px}
+input,select{width:100%;font:inherit;padding:12px 16px;border:1px solid #ced0d4;border-radius:12px;margin-bottom:12px}
+#jd{font-size:40px;font-weight:700;text-align:center;letter-spacing:6px}
+button{font:500 15px inherit;font-family:inherit;border:0;border-radius:100px;padding:11px 22px;background:var(--blue);color:#fff;cursor:pointer}
+button.alt{background:#fff;color:var(--ink);border:2px solid var(--ink)}
+:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+#res{color:#fff;border:0}
+#res strong{display:block;font-size:38px;line-height:1.2}
+.g{background:var(--g)!important}.y{background:var(--y)!important;color:var(--ink)!important}.o{background:var(--o)!important;color:var(--ink)!important}.r{background:var(--r)!important;color:#fff!important}
+#strip{display:grid;grid-template-columns:repeat(auto-fill,minmax(34px,1fr));gap:4px;margin:10px 0}
+#strip span{color:#fff;border-radius:8px;text-align:center;padding:6px 0;font-size:13px}
+#strip .now{outline:3px solid var(--ink);font-weight:700}
+table{width:100%;border-collapse:collapse;font-size:14px}
+td{padding:8px 4px;border-bottom:1px solid var(--line)}
+td span{border-radius:100px;padding:2px 10px;color:#fff;white-space:nowrap}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<header>
+ <div><h1>ตรวจ Julian Date ผัก-ผลไม้</h1><small id="sync">ใช้เกณฑ์ในเครื่อง</small></div>
+ <div class="today"><b id="tj"></b><span id="td"></span></div>
+</header>
+<section>
+ <input id="q" type="search" placeholder="ค้นหาสินค้า เช่น องุ่น, เมล่อน" aria-label="ค้นหาสินค้า">
+ <select id="sel" size="5" aria-label="เลือกสินค้า"></select>
+ <label for="jd" id="lab">Julian Date วันแพ็ค</label>
+ <input id="jd" inputmode="numeric" maxlength="3" placeholder="000">
+ <input id="st" placeholder="รหัสสาขา (เช่น 011)" aria-label="รหัสสาขา" inputmode="numeric">
+ <button id="go">ตรวจสินค้า</button>
+</section>
+<section id="res" hidden aria-live="polite"></section>
+<section id="det" hidden><h2>ช่วงอายุสินค้า</h2><div id="strip"></div><table id="plan"></table></section>
+<section>
+ <h2>ประวัติการตรวจในเครื่องนี้</h2>
+ <table id="log"></table>
+ <div class="row"><button class="alt" id="csv">ดาวน์โหลด CSV</button><button class="alt" id="clr">ล้างประวัติ</button></div>
+</section>
+</main>
+<script>
+const API_URL=""; // วาง URL ของ Apps Script Web App (ลงท้าย /exec)
+// [คู่มือ, อายุ, สินค้า, วิธีนับ(pack|am|exp), ลด15, ลด30, code52]
+let RULES=[
+["นำเข้า","7 วัน","เชอร์รี่,พีช,พลัม,แอปริคอต,แนคทารีน,องุ่นทุกสี,อโวคาโด,มันหวานญี่ปุ่น,สละอินโด","pack",6,7,8],
+["นำเข้า","10 วัน","สตรอเบอร์รี่นำเข้า,แบล็คเบอร์รี่,ราสเบอร์รี่,แอปเปิ้ลญี่ปุ่น,กีวี่ทอง","pack",9,10,11],
+["นำเข้า","14 วัน","แอปเปิ้ลอื่นๆ,แอปเปิ้ลแดง/เขียว,กีวี่เขียว,แพร์,สาลี่หอม,สาลี่ทอง,สาลี่หิมะ,พลับ,ทับทิมจีน","pack",12,14,15],
+["นำเข้า","17 วัน","แก้วมังกรขาว,แก้วมังกรแดง","pack",15,17,18],
+["นำเข้า","20 วัน","ส้มจีนนำเข้า (แพ็ค),องุ่นไซมัสคัส,องุ่นเกาหลี,บลูเบอร์รี่","pack",0,19,21],
+["ท้องถิ่น","1 วัน","เห็ดฟาง,เงาะ,ลิ้นจี่","am",0,2,3],
+["ท้องถิ่น","2 วัน","สตรอเบอร์รี่ไทย,มังคุด กก.ละ,ลองกอง/ลางสาด,ลำไย,มะไฟ,เห็ดนางฟ้า,เห็ดนางรมหลวง,เห็ดหูหนู,เห็ดเป๋าฮื้อ","pack",0,3,4],
+["ท้องถิ่น","3 วัน","ชมพู่,น้อยหน่า,มะม่วงสุก,ฝรั่ง,สละไทย,มะม่วงดิบ,มันฝรั่ง,ผักสลัด","pack",3,4,5],
+["ท้องถิ่น","5 วัน","เมล่อน,แคนตาลูป,แก้วมังกร,สับปะรด,แตงโม,กล้วยหอม,มัน,ส้มไทย,เสาวรส,มังคุดแพ็คละ,เห็ดเข็มทอง","pack",6,7,8],
+["ท้องถิ่น","7 วัน","อโวคาโดไทย,ขนุน,ส้มโอ","pack",8,10,11],
+["ท้องถิ่น","14 วัน","เห็ดแครง","pack",15,16,17],
+["มีบรรจุภัณฑ์","4 วัน","ผักใบ,ผักไฮโดรโปนิกส์,ผักผล,ผลไม้ไทย,เห็ดไทย/นำเข้า,ผักนำเข้า","pack",0,4,5],
+["มีบรรจุภัณฑ์","6 วัน","อโวคาโดไทย,ผักโครงการหลวง,เห็ดเข็มทอง,ผักราก/ใต้ดิน,หอม/กระเทียม","pack",0,5,7],
+["ตามวันหมดอายุ","ตัดแต่ง","ผักตัดแต่ง,หอม-กระเทียมปอกเปลือก,ชุดผัก,ผลไม้ตัดแต่ง,ทุเรียนแพ็ค","exp",0,2,1],
+["ตามวันหมดอายุ","ผลไม้นำเข้าระบุช่วง","ผลไม้นำเข้า (ล็อต AAA-BBB)","exp",0,3,1],
+["ตามวันหมดอายุ","ของแห้ง","เครื่องเทศแห้ง,ผลไม้อบแห้ง","exp",0,30,10]
+];
+const $=i=>document.getElementById(i),pad=n=>String(n).padStart(3,"0");
+const NAME={g:"ขายปกติ",y:"ลดราคา 15%",o:"ลดราคา 30%",r:"Code 52"};
+const store=(k,v)=>{try{if(v===undefined)return JSON.parse(localStorage.getItem(k));localStorage.setItem(k,JSON.stringify(v))}catch(e){return null}};
+const now=()=>new Date(new Date().toLocaleString("en-US",{timeZone:"Asia/Bangkok"}));
+const jul=d=>(Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())-Date.UTC(d.getFullYear(),0,0))/864e5;
+const yl=y=>new Date(y,1,29).getDate()==29?366:365;
+const add=(n)=>{const d=now();d.setDate(d.getDate()+n);return d};
+const fmt=d=>d.toLocaleDateString("th-TH",{day:"numeric",month:"short",year:"2-digit"});
+let list=[],hist=store("jd_log")||[];
+
+function fill(){
+ const k=$("q").value.trim();
+ list=RULES.flatMap(r=>r[2].split(",").map(p=>({p,r}))).filter(x=>x.p.includes(k));
+ $("sel").innerHTML=list.map((x,i)=>`<option value="${i}">${x.p} (${x.r[0]} ${x.r[1]})</option>`).join("");
+ $("sel").selectedIndex=0;label();
+}
+const cur=()=>list[$("sel").value];
+function label(){$("lab").textContent=cur()&&cur().r[3]=="exp"?"Julian Date วันหมดอายุ":"Julian Date วันแพ็ค / ผลิต"}
+
+// pack: n = อายุวันที่ (วันแพ็ค = 1) | exp: n = วันคงเหลือ รวมวันนี้
+function status(r,n){
+ const[, , ,m,y,o,red]=r;
+ if(m=="exp")return n<=red?"r":n<=o?"o":"g";
+ if(m=="am"&&n==2&&now().getHours()>=12)return"r";
+ return n>=red?"r":n>=o?"o":y&&n>=y?"y":"g";
+}
+function show(cls,html){const e=$("res");e.hidden=false;e.className=cls;e.innerHTML=html}
+function check(){
+ const x=cur(),j=+$("jd").value,t=now(),tj=jul(t),Y=t.getFullYear();
+ $("det").hidden=true;
+ if(!x)return show("r","ไม่พบสินค้า กรุณาค้นหาใหม่");
+ if(!/^\d{1,3}$/.test($("jd").value)||j<1||j>366)return show("r","กรอกเลข Julian 001–366");
+ const r=x.r,exp=r[3]=="exp";let diff=j-tj;
+ if(exp){if(diff<-180)diff+=yl(Y);else if(diff>300)diff-=yl(Y-1)}
+ else if(diff>0){diff-=yl(Y-1);if(diff<-60)return show("r","เลขวันแพ็คเป็นวันในอนาคต กรุณาตรวจฉลากอีกครั้ง")}
+ const n=exp?diff+1:1-diff,s=status(r,n);
+ show(s,`<strong>${NAME[s]}</strong><b>${x.p}</b><br>${exp?(n>0?`เหลือ ${n} วัน (รวมวันนี้)`:`หมดอายุแล้ว ${1-n} วัน`):`วันนี้เป็นวันที่ ${n} ของสินค้า (ห่างจากวันแพ็ค ${n-1} วัน)`}`);
+ // ตารางวันเริ่มของแต่ละสถานะ
+ const base=exp?diff:diff, at=k=>add(exp?base-(k-1):base+k-1);
+ const steps=exp?[["o",r[5]],["r",r[6]]]:[["g",1],["y",r[4]],["o",r[5]],["r",r[6]]].filter(a=>a[1]);
+ $("plan").innerHTML=steps.map(([c,k])=>`<tr><td><span class="${c}">${NAME[c]}</span></td><td>ตั้งแต่ ${fmt(at(k))}</td><td>Julian ${pad(jul(at(k)))}</td></tr>`).join("");
+ $("strip").innerHTML=exp?"":Array.from({length:r[6]},(_,i)=>{const d=i+1,c=d>=r[6]?"r":d>=r[5]?"o":r[4]&&d>=r[4]?"y":"g";return`<span class="${c}${d==Math.min(n,r[6])?" now":""}">${d}</span>`}).join("");
+ $("det").hidden=false;
+ const rec={time:t.toLocaleString("th-TH"),store:$("st").value.trim(),product:x.p,group:r[0]+" "+r[1],julian:pad(j),today:pad(tj),days:n,result:NAME[s]};
+ store("jd_st",rec.store);hist=[rec,...hist].slice(0,200);store("jd_log",hist);draw();
+ if(API_URL)fetch(API_URL,{method:"POST",body:JSON.stringify(rec)}).then(a=>a.json()).then(a=>{if(!a.ok)throw 0;$("sync").textContent="บันทึกขึ้น Google Sheet แล้ว"}).catch(()=>$("sync").textContent="บันทึกขึ้น Sheet ไม่สำเร็จ (เก็บไว้ในเครื่อง)");
+}
+const esc=s=>String(s).replace(/[&<>"]/g,c=>`&#${c.charCodeAt(0)};`);
+function draw(){$("log").innerHTML=hist.slice(0,10).map(h=>`<tr><td>${esc(h.product)}<br><small>${esc(h.time)}</small></td><td>${esc(h.julian)}</td><td>${esc(h.result)}</td></tr>`).join("")||"<tr><td>ยังไม่มีรายการ เลือกสินค้าแล้วกดตรวจ</td></tr>"}
+$("q").oninput=fill;$("sel").onchange=label;$("go").onclick=check;
+$("jd").onkeydown=e=>{if(e.key=="Enter")check()};
+$("clr").onclick=()=>{hist=[];store("jd_log",hist);draw()};
+$("csv").onclick=()=>{const k=["time","store","product","group","julian","today","days","result"];
+ const c="\ufeff"+[k,...hist.map(h=>k.map(x=>h[x]))].map(a=>a.map(v=>`"${String(v).replace(/^[=+@]/,"'$&").replace(/"/g,'""')}"`).join(",")).join("\n");
+ const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([c],{type:"text/csv"}));a.download="julian-check.csv";a.click()};
+function head(){$("tj").textContent=pad(jul(now()));$("td").textContent=fmt(now())}
+head();setInterval(head,60000);
+const cache=store("jd_rules");if(cache)RULES=cache;
+$("st").value=store("jd_st")||"";fill();draw();
+if(API_URL)fetch(API_URL).then(a=>a.json()).then(a=>{if(a.rules&&a.rules.length){RULES=a.rules;store("jd_rules",RULES);fill();$("sync").textContent="เกณฑ์ล่าสุดจาก Google Sheet"}}).catch(()=>{});
+</script>
+</body>
+</html>
